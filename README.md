@@ -1,6 +1,6 @@
 # Madlen Studio for Herdr
 
-Madlen renkleriyle açık/koyu tema, sade agent listesi ve Codex / Claude Code oturumları için Chat–Terminal görünümü.
+Madlen renkleriyle açık/koyu tema, sade agent listesi ve Codex, Claude Code ve Antigravity oturumları için sohbet görünümü.
 
 Sekmeler, PR'lar ve Çıktılar simgeleri, tema seçimi ve ayarlar dar aralıklı tek üst satırda. Sol çubukta agent listesi ve kullanım bölümü var; agent başlıkları iki satıra kadar gösterilir. Küçük Madlen logosu ve Daralt düğmesi pencere düğmeleriyle aynı hizada. Sohbette sağa hizalı kullanıcı mesajları, açılır çalışma kayıtları ve genişliğe uyarlanan mesaj alanı bulunur. Sekme dönüşlerinde sohbet ve kaydırma konumu bellekte korunur.
 
@@ -37,7 +37,7 @@ Bu seçenek ayrıca `outputs-browser` modunu ve `~/.local/share/herdr-outputs/He
 
 ## Chat nasıl çalışır?
 
-- Mevcut Codex/Claude Code terminaline bağlanır. Boş terminal sekmesinde Codex, Claude Code ve Antigravity başlatma düğmeleri görünür; seçilen agent o sekmenin mevcut klasöründe ve makinesinde yeni bir sekmede açılır. Kurulu olmayan seçenek pasiftir. Antigravity başlatıldıktan sonra Terminal görünümü açılır; onun konuşma kayıtları bu Chat uyarlayıcısına dahil değildir. Chat/Terminal geçişi, bölme düğmeleriyle aynı boyutta yazısız simgelerle yapılır; sohbet başlığında durum yazıları ve Yenile düğmesi yoktur.
+- Mevcut Codex/Claude Code terminaline bağlanır. Boş terminal sekmesinde Codex, Claude Code ve Antigravity başlatma düğmeleri görünür; seçilen agent o sekmenin mevcut klasöründe ve makinesinde yeni bir sekmede açılır. Kurulu olmayan seçenek pasiftir. Antigravity düğmesi o makinede yeni bir ACP sohbeti açar. Chat/Terminal geçişi, bölme düğmeleriyle aynı boyutta yazısız simgelerle yapılır; sohbet başlığında durum yazıları ve Yenile düğmesi yoktur.
 - Mevcut kayıtları okur. Yeni bir Codex/Claude Code işleminde henüz kayıt yoksa hata yerine ilk mesaj ekranı görünür. İlk mesaj, terminal ve işlem kimliğiyle doğrulanıp doğrudan o terminale gönderilir; başka bir konuşma tahmin edilmez. Kayıt oluşunca aynı işleme ait geçmişe geçilir. Seçili sohbet 3 saniyede bir yenilenir; sol listede görünen diğer Codex/Claude sohbetleri de açılmaları beklenmeden tek tek hazırlanır. Arka planda çalışan agentlar 6, hazır agentlar 30 saniye aralıkla kontrol edilir; durum değişimi kontrolü öne alır. Bu token düzeyinde canlı akış değildir.
 - Sohbetler bellekte ve bu bilgisayarın `data/madlen-chat/history/` klasöründe saklanır. Uygulama tekrar açıldığında yerel geçmiş önce gösterilir, güncel kayıt arka planda alınır. Önbellek makine, terminal ve işlem kimliğiyle ayrılır; yeni işlem eski geçmişi kullanmaz. Önbellek gösterilirken gönderim ve izin yanıtları güncel kayıt doğrulanana kadar bekler. Uzak aktarımlar sıkıştırılır ve yalnızca değişen mesajlar taşınır; tamamlanma bilgisi değişen eski mesajlar da güncellenir. Diskte en fazla 64 sayfa / 128 MB tutulur, 30 günden eski kayıtlar kullanılmaz. Önbellek hatası gerçek sohbet kaydını etkilemez.
 - AI mesajlarında avatar yoktur; kullanıcı balonlarının iç boşluğu küçüktür. Çalışma tamamlanınca ara mesajlar ve araç grupları `Worked for 7m 44s ▸` gibi tek bir satırda katlanır; son yanıt açık kalır. Satıra tıklamak ara akışı sırasıyla gösterir. Süre sağlayıcının çalışma kaydından alınır; süre yoksa `Çalışma ayrıntıları` yazılır. Çalışan, yanıt bekleyen veya yarıda kesilen turlar katlanmaz. Tur içindeki ek kullanıcı düzeltmeleri de görünür kalır.
@@ -58,9 +58,21 @@ Bu seçenek ayrıca `outputs-browser` modunu ve `~/.local/share/herdr-outputs/He
 - Chat ana çalışma alanını kaplar; her split içinde ayrı Chat bulunmaz. Terminal’e dönünce mevcut bölmeler korunur. Chat başlığında da aynı küçük paneli büyüt/küçült ve kapat simgeleri bulunur. Herdr’a bağlı uzak makinelerde Chat desteklenir; uzak makinede Python 3.9+ gerekir. Kayıtlar o makinede okunur, metin mesajları tam makine/terminal adresine gönderilir. Uzak oturumların görsel önbelleği o makinenin `~/.cache/herdr-madlen-chat/` klasöründe tutulur. Uzak oturuma panodan görsel gönderme henüz desteklenmez.
 - Codex yerel veritabanı / Claude kayıt biçimleri resmi kararlı bir entegrasyon sözleşmesi değildir; sağlayıcı güncellemeleri uyarlama gerektirebilir. Eşleşme belirsizse başka bir sohbet tahmin edilmez.
 
+### Antigravity
+
+1. Herdr’da çalışacağınız klasörde boş bir terminal sekmesi açın. Madlen Studio’nun **Sohbet** görünümünde **Antigravity** düğmesine basın.
+2. Daha önce kaydedilmiş bir CLI sohbetine dönmek için konuşma kimliğini girip **Antigravity sohbetini sürdür** düğmesini kullanın. Sohbet başlığındaki **Antigravity** düğmesi açık konuşmanın kimliğini ve ayarlarını gösterir. Aynı konuşmayı sürdürmeden önce önceki CLI oturumunu kapatın.
+3. Antigravity CLI ve oturum açma işlemi, agentın çalışacağı makinede gerekir. Bu entegrasyon `agy` 1.5.24 ile doğrulandı. Giriş gerekiyorsa o makinede `agy acp --login` çalıştırın.
+
+- Antigravity’nin gönderdiği araç çağrıları, dosya değişiklikleri, planlar, model ve düşünme seviyesi sohbetten görülebilir. Araç çıktısında fark kaydı varsa **Ham** görünümü satır farkını gösterir. Antigravity’nin bildirdiği slash komutları başlıktaki oturum panelinden mesaj kutusuna eklenir.
+- Antigravity sorularında tek seçim, çoklu seçim ve serbest metin alanları doğrudan sohbetten yanıtlanır. İzin ve değişiklik onaylarında Antigravity’nin sunduğu seçenekler görünür. Her yanıt açık istek ve işlem kimliğiyle doğrulanır. **Durdur** veya Ctrl+C çalışmayı ve açık istekleri iptal eder. Ctrl+D sekmedeki agentı kapatır.
+- İnceleme isteyen plan ve çıktılar sohbet içinde açılır. **Onayı gönder** ve **Düzeltme iste** seçilen çıktının yolunu ve geri bildiriminizi aynı agenta iletir. Terminaldeki `/artifact` menüsünün satıra yorum ve toplu onay özellikleri Antigravity CLI’ye aittir. [Antigravity ACP](https://antigravity.google/docs/cli/acp/) · [Artifakt inceleme](https://antigravity.google/docs/cli/artifacts/)
+- Herdr’da önceden normal `agy` olarak açılan sekmeler Terminal’de çalışır. O sekmenin Sohbet görünümünden ayrı bir ACP oturumu başlatabilir veya açık CLI kapandıktan sonra konuşma kimliğiyle geçmişi yükleyebilirsiniz. ACP oturumunun Terminal bölmesi bağlantı durumunu gösterir.
+- Metin ve görsel gönderimi, yerel mesaj sırası, yönlendirme ve dosya bağlantıları ACP oturumlarında çalışır. Uzak oturumlarda aynı işlemler Herdr’ın makine bağlantısından gider. Sohbet geçmişi son 2.000 kayıt içinden sayfalanır.
+
 ## Çıktılar paneli
 
-Üstteki kutu simgesi, seçili Codex/Claude Code oturumunun paylaştığı dosyaları sağ panelde açar. Son 50 konuşma mesajındaki mevcut dosyalar türlerine göre gruplanır; her grupta değiştirilme tarihi en yeni olan üsttedir. Boş gruplar görünmez; hiç dosya yoksa açıklayıcı bir boş durum gösterilir. Liste açıkken 10 saniyede bir yenilenir; farklı agentların dosyaları karıştırılmaz.
+Üstteki kutu simgesi, seçili Codex, Claude Code veya Antigravity sohbetinin paylaştığı dosyaları sağ panelde açar. Son 50 konuşma mesajındaki mevcut dosyalar türlerine göre gruplanır; her grupta değiştirilme tarihi en yeni olan üsttedir. Boş gruplar görünmez; hiç dosya yoksa açıklayıcı bir boş durum gösterilir. Liste açıkken 10 saniyede bir yenilenir; farklı agentların dosyaları karıştırılmaz.
 
 Tek tık görsel, Markdown, JSON ve metin dosyalarını panel içinde önizler. Cmd+tık veya satırdaki dışa açma simgesi dosyayı varsayılan uygulamada açar; HTML, PDF ve ofis belgeleri tek tıkla da dışarı açılır. ZIP dosyası Finder'da seçilir. Başlıktaki geri oku dosya listesine döner.
 

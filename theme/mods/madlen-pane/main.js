@@ -23,7 +23,7 @@ export default class Pane extends View {
     return h_flex().id(`pane-head-${pane}`).size_full().px(6).gap(2).items_center().bg(t.canvas)
       .on_click(()=>run('pane.focus',{pane}))
       .child(div().flex_1())
-      .when(Boolean(p.terminal)&&['codex','claude'].some(a=>(p.app??p.program?.name??'').toLowerCase().includes(a)),el=>el
+      .when(Boolean(p.terminal)&&['codex','claude','antigravity','agy'].some(a=>(p.app??p.program?.name??'').toLowerCase().includes(a)),el=>el
         .child(h_flex().id(`chat-toggle-${pane}`).gap(0).rounded(4)
           .child(this.button(t,`open-chat-${pane}`,'chat','Sohbet',()=>{
             setShared('madlen.chat.target',{terminal:p.terminal,pane,tab:p.tab});

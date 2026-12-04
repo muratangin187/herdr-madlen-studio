@@ -6,8 +6,10 @@ import { summarizeTool, summarizeGroup } from './tool-summary.js';
 import { makeOutgoing, reconcileOutgoing, outgoingFor, mergeOutgoing, deliveryLabel, serializeOutbox, restoreOutbox } from './outbox.js';
 import { linkifyFiles, linkTarget } from './links.js';
 import { backgroundView, elapsedLabel } from './activity.js';
+import { AntigravityCards, launchAntigravity } from './agy-ui.js';
 // Chat renders the newest PAGE messages (tools excluded); older ones load on request.
 const PAGE=40;
+const chatSupported=p=>['codex','claude','madlen-antigravity'].some(a=>(p.app??p.program?.name??'').toLowerCase().includes(a));
 // A `!` command's output shows this many lines until expanded.
 const SHELL_LINES=12;
 const find=(n,id)=>n?.id===id?n:(n?.children??[]).map(c=>find(c,id)).find(Boolean);
@@ -15,6 +17,8 @@ export default class MadlenChat extends View {
   init(_props,cx) {
     this.previewWidth=800;this.previewHeight=600;if(props()?.preview)return;
     this.readOnly=checking();
+    this.antigravity=new AntigravityCards(this);
+    this.resumeInput=TextareaState.new({placeholder:'Antigravity konuşma kimliği',rows:1});
     this.openingLinks=new Set();this.linkStatus=null;
     this.exitFocus=cx.focus_handle();this.exitPending=false;this.exitError='';this.exitingTerminals=new Set();
     if(!this.readOnly)this.exitFocus.focus();
@@ -45,7 +49,7 @@ export default class MadlenChat extends View {
     const tab=spaces().find(s=>s.active)?.tabs?.find(t=>t.active)?.id;
     const candidates=panes().filter(p=>p.tab===tab&&p.terminal);
     const saved=shared('madlen.chat.target');
-    const eligible=p=>['codex','claude'].some(a=>(p.app??p.program?.name??'').toLowerCase().includes(a));
+    const eligible=chatSupported;
     const p=candidates.find(p=>p.pane===saved?.pane&&eligible(p))
       ??candidates.find(p=>p.focused&&eligible(p))??candidates.find(eligible);
     return p?{terminal:p.terminal,pane:p.pane,tab}:null;
@@ -85,6 +89,7 @@ export default class MadlenChat extends View {
         // A full refresh may win this race. A cache read must never overwrite it.
         if(!data?.session||data.error||this.cache.has(target.terminal))return;
         this.remember(target.terminal,data);
+        this.antigravity?.prepare(target.terminal,data);
         if(this.target?.terminal===target.terminal){this.data=data;cx.notify();}
       }catch(_e){/* A missing/corrupt cache is an ordinary cold start. */}
     });
@@ -102,7 +107,7 @@ export default class MadlenChat extends View {
     if(this.background)return;
     const active=this.currentTarget()?.terminal, now=Date.now();
     const live=new Map(terminals().map(t=>[t.address,t.status]));
-    const candidates=panes().filter(p=>p.terminal&&['codex','claude'].some(a=>(p.app??p.program?.name??'').toLowerCase().includes(a)))
+    const candidates=panes().filter(p=>p.terminal&&chatSupported(p))
       .filter(p=>!this.pending.has(p.terminal)&&(this.reports.get(p.terminal)!==live.get(p.terminal)||now-(this.updated.get(p.terminal)??0)>=(live.get(p.terminal)==='working'||this.cache.get(p.terminal)?.background?.jobs?.some(j=>['running','unknown'].includes(j.status))?6000:30000)))
       .sort((a,b)=>(a.terminal===active?-1:b.terminal===active?1:0)||((this.updated.get(a.terminal)??0)-(this.updated.get(b.terminal)??0)));
     const p=candidates[0];if(!p)return;
@@ -136,7 +141,7 @@ export default class MadlenChat extends View {
           delete this.staged[target.terminal];
           if(this.target?.terminal===target.terminal)this.sendError='';
         }
-        this.remember(target.terminal,data);
+        this.remember(target.terminal,data);this.antigravity?.prepare(target.terminal,data);
         if(this.target?.terminal===target.terminal){this.data=data;this.prepareQuestionText(target.terminal,data);this.error='';}
       }catch(e){if(this.target?.terminal===target.terminal)this.error=String(e.message??e);}
       finally{
@@ -287,9 +292,9 @@ export default class MadlenChat extends View {
   send(cx) {
     if(this.readOnly)return;
     const text=this.input.value().trim(), d=this.data, target=this.target, attachments=this.imageDrafts[target?.terminal]??[];
-    if((!text&&!attachments.length)||!d||d.cached||!target||this.exitingTerminals?.has(target.terminal)||this.pasting||this.error||this.staged[target.terminal])return;
+    if((!text&&!attachments.length)||!d||d.cached||d.kind==='antigravity'&&d.unbound||!target||this.exitingTerminals?.has(target.terminal)||this.pasting||this.error||this.staged[target.terminal])return;
     if(this.currentTarget()?.terminal!==target.terminal)return;
-    const status=terminals().find(t=>t.address===target?.terminal)?.status??d.status;
+    const status=d.kind==='antigravity'?d.status:terminals().find(t=>t.address===target?.terminal)?.status??d.status;
     const queue=status==='working'||this.outbox.some(x=>x.terminal===target.terminal&&['queued','sending','sent'].includes(x.state));
     if(!['idle','done','working'].includes(status)){this.sendError='Agent henüz hazır değil. Mesaj taslağınız korundu.';cx.notify();return;}
     const item=makeOutgoing(`outgoing-${Date.now()}-${++this.nextSend}`,target,d,text,attachments,this.shellMode(text));
@@ -307,7 +312,7 @@ export default class MadlenChat extends View {
     for(const item of this.outbox??[]){
       if(item.state!=='queued'||seen.has(item.terminal)||this.exitingTerminals?.has(item.terminal))continue;seen.add(item.terminal);
       const data=this.cache.get(item.terminal);
-      if(!data||data.cached||!['idle','done'].includes(data.status)||!['idle','done'].includes(live.get(item.terminal)))continue;
+      if(!data||data.cached||!['idle','done'].includes(data.status)||data.kind!=='antigravity'&&!['idle','done'].includes(live.get(item.terminal)))continue;
       if(data.session!==item.session||(item.process_key&&data.process_key!==item.process_key)||Date.now()<(item.notBefore??0))continue;
       if(this.outbox.some(x=>x!==item&&x.terminal===item.terminal&&['sending','sent','uncertain'].includes(x.state)))continue;
       this.deliver(item,cx);
@@ -327,16 +332,16 @@ export default class MadlenChat extends View {
     item.state='sending';item.error='';this.persistOutbox();cx.notify();
     cx.spawn(async cx=>{
       try{
-        const r=await exec('/usr/bin/python3',[`${appHome()}/mods/madlen-chat/bridge.py`,'--terminal',item.terminal,'--session',item.session,'--text',item.inputText,...(item.mode==='steer'?['--mode','steer']:[]),...(item.attachments.length?['--attachments',JSON.stringify(item.attachments.map(a=>a.path))]:[])],{timeout:100000});
+        const r=await exec('/usr/bin/python3',[`${appHome()}/mods/madlen-chat/bridge.py`,'--terminal',item.terminal,'--session',item.session,'--text',item.inputText,...(item.kind==='antigravity'?['--delivery-id',item.id,'--process',item.process_key]:[]),...(item.mode==='steer'?['--mode','steer']:[]),...(item.attachments.length?['--attachments',JSON.stringify(item.attachments.map(a=>a.path))]:[])],{timeout:100000});
         const result=JSON.parse(r.stdout);
         if(result.deferred){item.state='queued';item.mode='normal';item.notBefore=Date.now()+3000;}
         else if(result.error || !result.ok){
           if(result.attachments_staged)this.staged[item.terminal]={session:item.session,last:[...item.baseline].at(-1)};
           if(item.observedId)item.state='sent';
-          else {item.state=result.delivery==='not_sent'?'failed':'uncertain';item.error=result.error||'Gönderim doğrulanamadı. Terminalden kontrol edin.';}
+          else {item.state=result.delivery==='not_sent'?'failed':'uncertain';item.error=result.error||(item.kind==='antigravity'?'Gönderim doğrulanamadı. Sohbeti güncelleyin.':'Gönderim doğrulanamadı. Terminalden kontrol edin.');}
         }else {item.state='sent';if(result.steer_error&&this.target?.terminal===item.terminal)this.sendError=result.steer_error;}
       }catch(e){
-        item.state=item.observedId?'sent':'uncertain';item.error='Gönderim doğrulanamadı. Tekrar göndermeden önce Terminalden kontrol edin.';
+        item.state=item.observedId?'sent':'uncertain';item.error=item.kind==='antigravity'?'Gönderim doğrulanamadı. Önce sohbeti güncelleyin.':'Gönderim doğrulanamadı. Tekrar göndermeden önce Terminalden kontrol edin.';
       }finally{
         const snapshot=this.cache.get(item.terminal);
         if(snapshot)this.outbox=reconcileOutgoing(this.outbox,snapshot,item.terminal);
@@ -375,7 +380,7 @@ export default class MadlenChat extends View {
       .when(item.state==='failed',e=>e.child(h_flex().gap(6)
         .child(action(`retry-${item.id}`,'Yeniden dene',cx=>this.retry(item,cx)))
         .child(action(`restore-${item.id}`,'Taslağa al',cx=>this.restore(item,cx)))))
-      .when(item.state==='uncertain',e=>e.child(action(`check-${item.id}`,'Terminalde kontrol et',()=>this.back())))
+      .when(item.state==='uncertain',e=>e.child(action(`check-${item.id}`,item.kind==='antigravity'?'Sohbeti güncelle':'Terminalde kontrol et',cx=>item.kind==='antigravity'?this.refresh(cx,true):this.back())))
       .when(failed,e=>e.child(action(`dismiss-${item.id}`,'Bu denemeyi kaldır',cx=>this.dismissOutgoing(item,cx))
         .tooltip('Yalnızca bu gönderim denemesini kaldırır; konuşma kaydını silmez ve bu denemeyi tekrar göndermez.')));
   }
@@ -490,7 +495,7 @@ export default class MadlenChat extends View {
       .when(row.raw,e=>e.child(raw('Girdi · ham kayıt',summary.rawInput))
         .when(Boolean(summary.rawOutput),el=>el.child(raw('Çıktı · ham kayıt',summary.rawOutput))));
   }
-  part(m,t){return m.role==='work'?this.work(m,t):m.role==='tools'?this.tools(m,t):m.role==='tool-row'?this.toolRow(m,t):m.role==='tool-detail'?this.toolDetail(m,t):m.role==='question'?this.question(m,t):m.role==='notice'?this.notice(m,t):m.role==='shell'?this.shell(m,t):this.message(m,t);}
+  part(m,t){return m.role==='artifact'?this.antigravity.artifact(m,t):m.role==='thought'?this.notice(m,t):m.role==='work'?this.work(m,t):m.role==='tools'?this.tools(m,t):m.role==='tool-row'?this.toolRow(m,t):m.role==='tool-detail'?this.toolDetail(m,t):m.role==='question'?this.question(m,t):m.role==='notice'?this.notice(m,t):m.role==='shell'?this.shell(m,t):this.message(m,t);}
   work(group,t){
     const open=Boolean(this.expanded[group.id]);
     return h_flex().id(`toggle-${group.id}`).w_full().max_w(this.columnWidth()).min_w(0).h(26).flex_none().gap(6)
@@ -579,6 +584,11 @@ export default class MadlenChat extends View {
     }
     const data=this.data;
     if(this.target?.terminal!==target.terminal||!data?.process_key){this.sendError='Oturum doğrulanıyor; kapatmak için biraz sonra tekrar basın.';cx.notify();return;}
+    if(data.kind==='antigravity'&&String(event.key).toLowerCase()==='c'){
+      if(['working','blocked'].includes(data.status)&&!data.unbound)
+        this.antigravity.asyncAction(this.antigravity.scope(),'cancel',{action:'cancel'},cx);
+      return;
+    }
     const folder=panes().find(p=>p.pane===target.pane)?.cwd??context.folder;
     if(!folder||!context.space)return;
     const before=new Set(context.space.tabs.map(t=>t.id));
@@ -608,14 +618,25 @@ export default class MadlenChat extends View {
       finally{this.exitPending=false;this.exitingTerminals.delete(target.terminal);this.refresh(cx);cx.notify();}
     });
   }
-  launchAgent(agent,context,cx){
+  launchAgent(agent,context,cx,resume){
     if(this.readOnly)return;
     const current=this.launchContext();
     if(!agent?.installed||!agent.run?.length||!context.folder||current.key!==context.key||current.folder!==context.folder||this.launching===context.key)return;
     this.launching=context.key;this.launchError='';cx.notify();
+    if(agent.key==='antigravity'){
+      cx.spawn(async cx=>{
+        try{
+          const argv=await launchAntigravity(context.space.machine,agent.run[0],resume);
+          const active=this.launchContext();
+          if(active.key!==context.key||active.folder!==context.folder)return;
+          run('tab.new',{name:'Antigravity',space:context.space.id,folder:context.folder,argv});
+        }catch(e){this.launchError=String(e.message??e);}
+        finally{this.launching=null;cx.notify();}
+      });
+      return;
+    }
     try{
       run('tab.new',{name:agent.name,space:context.space.id,folder:context.folder,argv:agent.run});
-      if(agent.key==='antigravity')this.back();
     }catch(e){this.launching=null;this.launchError=String(e.message??e);cx.notify();}
   }
   launcher(cx,t){
@@ -631,16 +652,38 @@ export default class MadlenChat extends View {
     }
     const agents=this.availableAgents.get(where)??[];
     const shell=context.pane&&(!context.pane.app||context.pane.program?.key==='shell');
+    const knownAgy=agents.find(a=>a.key==='antigravity');
+    this.agyAvailability??=new Map();
+    if(!knownAgy?.installed&&!this.agyAvailability.has(where)&&!this.readOnly){
+      this.agyAvailability.set(where,null);
+      cx.spawn(async cx=>{
+        try{this.agyAvailability.set(where,await launchAntigravity(context.space?.machine,'agy',null,true));}
+        catch(_e){/* A missing CLI or unreachable machine leaves launch disabled. */}
+        cx.notify();
+      });
+    }
+    const executable=this.agyAvailability.get(where);
+    const agy=knownAgy?.installed?knownAgy:executable?{key:'antigravity',name:'Antigravity',installed:true,run:[executable]}:knownAgy;
+    const terminalAgy=context.pane?.program?.key==='antigravity'||['agy','antigravity'].includes(context.pane?.app);
+    const resume=agy?.installed&&(shell||terminalAgy)&&!this.readOnly?this.resumeInput:null;
     return v_flex().w_full().max_w(this.columnWidth()).gap(12).py(20)
-      .child(div().text_size(18).font_medium().child(shell?'Bir agent başlatın':'Bu uygulamanın sohbet görünümü henüz desteklenmiyor.'))
+      .child(div().text_size(18).font_medium().child(shell?'Bir agent başlatın':terminalAgy?'Antigravity sohbetini açın':'Bu uygulamanın sohbet görünümü henüz desteklenmiyor.'))
       .child(div().text_size(12).text_color(t.dim).child(context.folder??'Bir terminal sekmesi açın.'))
       .when(Boolean(this.exitPending),e=>e.child(div().text_size(12).text_color(t.working).child('Agent kapatılıyor…')))
       .when(Boolean(shell),e=>e.child(h_flex().gap(8).flex_wrap().children(
         [['codex','Codex'],['claude','Claude Code'],['antigravity','Antigravity']].map(([key,label])=>{
-          const agent=agents.find(a=>a.key===key),enabled=Boolean(agent?.installed&&context.folder&&this.launching!==context.key);
+          const agent=key==='antigravity'?agy:agents.find(a=>a.key===key),enabled=Boolean(agent?.installed&&context.folder&&this.launching!==context.key);
           return this.button(`launch-${key}`,label,cx=>{if(enabled)this.launchAgent(agent,context,cx);},enabled)
             .when(!enabled,b=>b.opacity(0.5)).tooltip(agent?agent.installed?'Bu klasörde yeni oturum başlat':'Bu makinede kurulu değil':'Kurulum kontrol ediliyor…');
         }))))
+      .when(Boolean(terminalAgy&&agy?.installed),e=>e.child(this.button('agy-new-chat','Yeni Antigravity sohbeti',cx=>this.launchAgent(agy,context,cx),this.launching!==context.key)))
+      .when(Boolean(resume),e=>e.child(h_flex().gap(8).items_center()
+        .child(Textarea.new(resume).min_w(0).max_w(360).flex_1().text_size(13))
+        .child(this.button('agy-resume','Antigravity sohbetini sürdür',cx=>{
+          const value=resume.value().trim();
+          if(value)this.launchAgent(agy,context,cx,value);
+          else{this.launchError='Sürdürmek istediğiniz konuşmanın kimliğini girin.';cx.notify();}
+        },this.launching!==context.key))))
       .when(Boolean(this.launchError),e=>e.child(div().text_size(12).text_color(t.blocked).child(this.launchError)))
       .child(div().text_size(12).text_color(t.dim).child(shell?'Seçtiğiniz agent bu klasörde yeni bir sekmede açılır.':'Terminal görünümünden devam edebilirsiniz.'));
   }
@@ -659,19 +702,20 @@ export default class MadlenChat extends View {
       const key=this.launchContext().key;
       if(this.focusedLauncher!==key){
         this.focusedLauncher=key;
-        cx.spawn(async _cx=>{if(!this.currentTarget()&&this.launchContext().key===key)this.exitFocus.focus();});
+        cx.spawn(async cx=>{await cx.sleep(1);if(!this.currentTarget()&&this.launchContext().key===key)this.exitFocus.focus();});
       }
     }else this.focusedLauncher=null;
     const activeTab=spaces().find(s=>s.active)?.tabs?.find(t=>t.active)?.id;
     const same=this.target?.terminal===target?.terminal&&target?.tab===activeTab;
     const data=same?this.data:null;
-    const status=terminals().find(x=>x.address===target?.terminal)?.status??data?.status;
+    const agy=data?.kind==='antigravity';
+    const status=agy?data.status:terminals().find(x=>x.address===target?.terminal)?.status??data?.status;
     const queue=status==='working'||this.outbox.some(x=>x.terminal===target?.terminal&&['queued','sending','sent'].includes(x.state));
     const sending=this.sendingFor(target?.terminal);
     const outgoing=outgoingFor(this.outbox??[],target?.terminal,data?.session);
     const waiting=outgoing.some(item=>['sending','sent'].includes(item.state));
     const waitingLabel=sending?'Mesaj iletiliyor…':'Yanıt bekleniyor…';
-    const ready=data&&!data.cached&&!this.error&&!this.pasting&&!this.staged[target?.terminal]&&['idle','done','working'].includes(status);
+    const ready=data&&!(agy&&data.unbound)&&!data.cached&&!this.error&&!this.pasting&&!this.staged[target?.terminal]&&['idle','done','working'].includes(status);
     const shell=this.shellMode(this.input.value());this.shellDraft=shell;
     const groups=conversation(mergeOutgoing(data?.messages??[],outgoing),data?.cached?data.status:status);
     const background=backgroundView(data?.background,{cached:data?.cached,error:this.error});
@@ -680,6 +724,11 @@ export default class MadlenChat extends View {
       .on_mouse_up('left',()=>{this.dragging=false;}).on_hover(inside=>{if(!inside)this.dragging=false;})
       .child(h_flex().h(24).flex_none().px(6).gap(2).items_center().bg(t.canvas)
         .child(div().flex_1())
+        .when(agy&&!data.unbound,e=>e.child(this.button('agy-controls','Antigravity',cx=>{
+          this.agySettings=this.agySettings===data.session?null:data.session;cx.notify();
+        })))
+        .when(agy&&!data.cached&&!data.unbound&&['working','blocked'].includes(status),e=>e.child(this.button('agy-stop','Durdur',cx=>
+          this.antigravity.asyncAction(this.antigravity.scope(),'cancel',{action:'cancel'},cx))))
         .when(Boolean(data?.context),e=>e.child(this.contextMeter(data.context,t)))
         .when(!this.follow&&this.maxOffset()-this.offset>3,e=>e.child(this.iconButton('chat-latest','mods/madlen-chrome/chevron-down.svg','Son mesaja git',cx=>{this.follow=true;this.offset=this.maxOffset();cx.notify();})))
         .child(h_flex().gap(0).rounded(4)
@@ -691,6 +740,8 @@ export default class MadlenChat extends View {
           .child(this.iconButton('chat-zoom',`mods/madlen-pane/${pane?.zoomed?'unzoom':'zoom'}.svg`,pane?.zoomed?'Bölünmüş görünüme dön':'Paneli büyüt',()=>run('pane.zoom',{pane:target.pane})))
           .child(this.iconButton('chat-close','mods/madlen-pane/close.svg','Paneli kapat',()=>run('pane.close',{pane:target.pane})))))
       .when(Boolean(this.error||this.sendError||this.exitError),e=>e.child(h_flex().flex_none().p(12).gap(12).bg(t.selected).text_color(t.accent).child(div().flex_1().child(this.exitError||this.sendError||this.error)).child(this.button('error-terminal','Terminale dön',()=>this.back()))))
+      .when(agy&&this.agySettings===data.session,e=>e.child(div().flex_none().max_h(275).mx(28).my(4)
+        .overflow_y_scrollbar().child(this.antigravity.settings(data,t))))
       .child(div().id('chat-viewport').relative().flex_1().min_h(0).w_full().overflow_hidden()
         .on_size_change((size,cx)=>{const h=Math.round(size.height),w=Math.round(size.width);if(h!==this.viewport||w!==this.viewportWidth){this.viewport=h;this.viewportWidth=w;this.offset=this.follow?this.maxOffset():Math.min(this.offset,this.maxOffset());cx.notify();}})
         .on_mouse_move((e,cx)=>{if(!this.dragging||!e.local_position)return;this.scrollThumb(e.local_position.y-4,cx);})
@@ -702,13 +753,14 @@ export default class MadlenChat extends View {
             this.offset=anchored?Math.max(0,Math.min(this.maxOffset(),h-this.anchor.fromBottom)):this.follow?this.maxOffset():Math.min(this.offset,this.maxOffset());
             if(anchored)this.anchor=null;cx.notify();}})
           .when(!data,e=>e.child(!target?this.launcher(cx,t):div().text_color(t.dim).child(this.error?'Terminal oturumunuz çalışmaya devam ediyor.':'Sohbet yükleniyor…')))
-          .when(Boolean(data?.unbound),e=>e.child(div().text_color(t.dim).child('İlk mesajınızı buradan gönderebilirsiniz. Geçmiş, oturum oluştukça burada görünecek.')))
+          .when(Boolean(data?.unbound),e=>e.child(div().text_color(t.dim).child(agy?'Antigravity oturumu açılıyor…':'İlk mesajınızı buradan gönderebilirsiniz. Geçmiş, oturum oluştukça burada görünecek.')))
           .when(Boolean(data?.more),e=>e.child(h_flex().w_full().max_w(this.columnWidth()).justify_center().child(this.button('chat-older',this.pending.has(target?.terminal)?'Yükleniyor…':'Daha eski mesajları göster',cx=>this.older(cx)))))
           .children(visibleMessages(groups,this.expanded).map(m=>this.part(m,t)))
+          .children((data?.requests??[]).map(p=>this.antigravity.request(p,t)))
           .when(Boolean(data?.prompt)&&status==='blocked',e=>e.child(this.blockedPrompt(data.prompt,t)))
           .when(Boolean(data),e=>e.child(h_flex().flex_none().gap(8).items_center().text_size(12).text_color(status==='working'||waiting||background.busy?t.working:status==='blocked'||background.failed?t.blocked:background.unknown||background.unavailable||background.stale?t.dim:t.done)
             .when(status==='working'||waiting||background.busy,e=>e.child(svg('mods/madlen-chrome/spinner.svg').size(12).spin(900)))
-            .child(div().child(data?.cached?'Kaydedilen geçmiş · güncelleniyor…':status==='working'?'Yanıt hazırlanıyor…':status==='blocked'?'Devam etmek için yanıtınız gerekiyor.':waiting?waitingLabel:data?.unbound?'Mesaj göndermeye hazır':['idle','done'].includes(status)?background.footer??'✓ Yanıt tamamlandı':'Oturum bağlanıyor…')))))
+            .child(div().child(data?.cached?'Kaydedilen geçmiş · güncelleniyor…':status==='working'?'Yanıt hazırlanıyor…':status==='blocked'?'Devam etmek için yanıtınız gerekiyor.':waiting?waitingLabel:data?.unbound||agy&&!data.messages.length?'Mesaj göndermeye hazır':['idle','done'].includes(status)?background.footer??'✓ Yanıt tamamlandı':'Oturum bağlanıyor…')))))
         .when(this.maxOffset()>0,e=>e.child(div().id('chat-scroll-track').absolute().right(3).top(4).bottom(4).w(9).rounded(5).bg(t.border+'55').cursor_pointer()
           .on_mouse_down('left',(event,cx)=>{if(!event.local_position)return;this.dragging=true;this.scrollThumb(event.local_position.y,cx);cx.stop_propagation();})
           .child(div().absolute().top((this.viewport-8-this.thumbHeight())*(this.maxOffset()?this.offset/this.maxOffset():0)).w(9).h(this.thumbHeight()).rounded(5).bg(t.dim+'88')))))

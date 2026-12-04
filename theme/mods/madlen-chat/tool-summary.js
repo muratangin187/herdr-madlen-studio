@@ -28,7 +28,7 @@ export function summarizeTool(item){
     if(value!==undefined&&value!==null&&readable(value)!=='')fields.push({label,value:shorten(readable(value),max)});
   };
   field('Açıklama','description');field('Komut','cmd');field('Komut','command');
-  field('Dosya','file_path');field('Dosya','path');field('Klasör','workdir');field('Klasör','cwd');
+  field('Komut','CommandLine');field('Dosya','TargetFile');field('Dosya','Path');field('Dosya','file_path');field('Dosya','path');field('Klasör','workdir');field('Klasör','cwd');
   field('Arama','pattern');field('Arama','query');field('Adres','url');field('Hedef','ref_id');field('Hedef','target');
   let label=shortName,subject='';
   if(/^(bash|exec_command|terminal komutu|shell|run_command)$/.test(lower))label='Terminal';
@@ -47,7 +47,7 @@ export function summarizeTool(item){
     // Describe orchestration without executing or dumping its JavaScript.
     if(calls.length)fields.unshift({label:'Çağrılar',value:shorten([...new Set(calls)].join(', '),320)});
   }else{
-    subject=args?.description??args?.cmd??args?.command??args?.file_path??args?.path??args?.pattern??args?.query??args?.url??args?.target??args?.cell_id??'';
+    subject=args?.description??args?.cmd??args?.command??args?.CommandLine??args?.TargetFile??args?.Path??args?.file_path??args?.path??args?.pattern??args?.query??args?.url??args?.target??args?.cell_id??'';
     if(!subject&&args?.search_query)subject=args.search_query.map(q=>q.q??'').join(' · ');
     if(!subject&&args?.open)subject=args.open.map(q=>q.ref_id??'').join(' · ');
     if(!subject&&args)subject=Object.keys(args).filter(k=>!['timeout','timeout_ms','yield_time_ms','max_output_tokens'].includes(k)).slice(0,4).join(', ');

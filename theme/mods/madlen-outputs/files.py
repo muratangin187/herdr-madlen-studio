@@ -181,7 +181,9 @@ def dispatch(request):
         raise ValueError('Uzak agent okunamadı. Makine bağlantısını kontrol edin.')
     request = dict(request, terminal=local, remote=True, metadata=json.loads(metadata.stdout),
                    screen=json.loads(screen.stdout).get('text', ''),
-                   sources={'files.py': Path(__file__).read_text(), 'binding.py': Path(binding.__file__).read_text()})
+                   sources={'files.py': Path(__file__).read_text(), **{
+                       name:Path(binding.__file__).with_name(name).read_text()
+                       for name in ('binding.py','antigravity.py','agy_session.py')}})
     response = subprocess.run(['hc', 'exec', '--on', machine, '--timeout', '25', '--stdin', 'python3', '-c', WORKER],
                               input=json.dumps(request), capture_output=True, text=True, timeout=30)
     if response.returncode:

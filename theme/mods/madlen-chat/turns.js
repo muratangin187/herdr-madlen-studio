@@ -60,11 +60,13 @@ export function conversation(messages,liveStatus) {
     const live=index===blocks.length-1 && !['idle','done'].includes(liveStatus);
     const hasHumanInside=firstWork>=0 && items.slice(firstWork).some(m=>m.role==='user');
     if(!block.id || !meta || finalIndex<0 || live || hasHumanInside)return toolGroups(items);
-    const history=items.slice(firstWork,finalIndex);
+    const work=items.slice(firstWork,finalIndex);
+    const history=work.filter(m=>m.role!=='artifact');
+    const reviews=work.filter(m=>m.role==='artifact');
     if(firstWork<0 || !history.length)return toolGroups(items);
     return [...items.slice(0,firstWork),
       {id:`work-${block.id}`,role:'work',label:workLabel(meta.duration_ms),items:toolGroups(history)},
-      ...toolGroups(items.slice(finalIndex))];
+      ...toolGroups(items.slice(finalIndex)),...reviews];
   });
 }
 

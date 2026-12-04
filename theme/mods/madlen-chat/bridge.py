@@ -13,6 +13,7 @@ import time
 import sqlite3
 import subprocess
 import activity
+import antigravity
 from datetime import datetime
 
 
@@ -35,13 +36,14 @@ def terminal(address):
     if r.returncode: raise ValueError('Oturum bulunamadı; terminal görünümüne dönün.')
     t=json.loads(r.stdout); fg=t.get('foreground') or {}
     app=(t.get('status') or {}).get('app') or fg.get('name','')
-    kind='codex' if 'codex' in app else 'claude' if 'claude' in app else None
-    if not kind or not fg.get('pid'): raise ValueError('Bu görünüm Codex ve Claude Code içindir.')
+    kind='antigravity' if antigravity.identity(t) else 'codex' if 'codex' in app else 'claude' if 'claude' in app else None
+    if not kind or not fg.get('pid'): raise ValueError('Bu görünüm Codex, Claude Code ve Madlen Studio’dan açılan Antigravity oturumlarını destekler.')
     return t,kind,fg['pid']
 
 
 def resolve(address):
     t,kind,pid=terminal(address); home=Path.home(); root=home/'.codex'
+    if kind=='antigravity':return t,kind,None,None,False
     if kind=='codex':
         r=b.run(['hc','read',address,'--lines','0','--json'])
         screen=json.loads(r.stdout).get('text','') if r.returncode==0 else ''
@@ -525,6 +527,18 @@ def context_usage(path):
     return dict(tokens=tokens,window=window,percent=min(100,round(100*tokens/window)) if window else None)
 
 
+def antigravity_snapshot(address,t,limit):
+    import history_cache
+    result=antigravity.request(address,t,'snapshot',limit=limit)
+    if result.get('error'):raise ValueError(result['error'])
+    key=process_key(t,'antigravity')
+    result.update(terminal=address,kind='antigravity',process_key=key,unbound=not result.get('session'))
+    result['session']=result['session'] or key
+    if not result['unbound']:
+        history_cache.save(address,limit,t,'antigravity',dict(result,requests=[]))
+    return result
+
+
 def snapshot(address,limit=None):
     if "/" in address:
         import remote
@@ -534,6 +548,7 @@ def snapshot(address,limit=None):
     except UnboundSession as e:
         t,kind=e.terminal,e.kind
         sid=process_key(t,kind);path=None;projection=False
+    if kind=='antigravity':return antigravity_snapshot(address,t,limit)
     unbound=path is None
     messages,more=([],False) if unbound else projected(sid,limit) if projection else read_records(path,kind,limit)
     status=(t.get('status') or {}).get('state','idle')
@@ -558,7 +573,7 @@ def cached(address,limit=None):
     # before showing an already verified process's cached history.
     t,kind,pid=terminal(address)
     data=history_cache.load(address,limit,t,kind)
-    return dict(data,cached=True,prompt=None) if data else None
+    return dict(data,cached=True,prompt=None,requests=[]) if data else None
 
 
 def exit_agent(address,expected):
@@ -573,14 +588,23 @@ def exit_agent(address,expected):
     return dict(ok=True)
 
 
-def send(address,expected,text,attachments=None,mode='normal'):
+def send_antigravity(address,t,expected,text,attachments,mode,delivery_id,process=None):
+    if process and process != process_key(t,'antigravity'):
+        raise ValueError('Antigravity işlemi değişti. Mesaj gönderilmedi.')
+    return antigravity.request(address,t,'send',session=expected,text=text,mode=mode,
+                               images=antigravity.attachment_content(attachments or []),delivery_id=delivery_id)
+
+
+def send(address,expected,text,attachments=None,mode='normal',delivery_id=None,process=None):
     if "/" in address:
         import remote
-        return remote.send(address,expected,text,attachments,mode)
+        return remote.send(address,expected,text,attachments,mode,delivery_id,process)
     if not text.strip() and not attachments:raise ValueError('Mesaj boş olamaz.')
     if len(text)>50000:raise ValueError('Bu mesaj çok uzun. Terminal görünümünü kullanın.')
     if mode not in ('normal','steer'):raise ValueError('Geçersiz gönderim biçimi.')
     t,kind,sid,path,projection=delivery_target(address)
+    if kind=='antigravity':
+        return send_antigravity(address,t,expected,text,attachments,mode,delivery_id,process)
     if sid!=expected and process_key(t,kind)!=expected:raise ValueError('Oturum değişti. Sohbeti yenileyip tekrar deneyin.')
     state=(t.get('status') or {}).get('state')
     if state=='working' and mode=='normal':return dict(deferred=True,delivery='not_sent')
@@ -673,15 +697,33 @@ def steer_claude(address,original):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--terminal',required=True);p.add_argument('--session');p.add_argument('--text');p.add_argument('--mode',choices=['normal','steer'],default='normal');p.add_argument('--attachments');p.add_argument('--limit',type=int);p.add_argument('--answer');p.add_argument('--question-answer');p.add_argument('--question-text');p.add_argument('--prompt-generation');p.add_argument('--fingerprint');p.add_argument('--cached',action='store_true');p.add_argument('--exit-agent',action='store_true');a=p.parse_args()
+    if len(sys.argv)>1 and sys.argv[1]=='--launch-antigravity':
+        parser=argparse.ArgumentParser()
+        parser.add_argument('--launch-antigravity',action='store_true')
+        parser.add_argument('--machine')
+        parser.add_argument('--executable',default='agy')
+        parser.add_argument('--resume')
+        parser.add_argument('--probe',action='store_true')
+        args=parser.parse_args()
+        try:print(json.dumps(antigravity.launch(args.machine,args.executable,args.resume,args.probe)))
+        except (ValueError,OSError) as error:print(json.dumps(dict(error=str(error))))
+        return 0
+    p=argparse.ArgumentParser();p.add_argument('--terminal',required=True);p.add_argument('--session');p.add_argument('--text');p.add_argument('--mode',choices=['normal','steer'],default='normal');p.add_argument('--attachments');p.add_argument('--limit',type=int);p.add_argument('--answer');p.add_argument('--question-answer');p.add_argument('--question-text');p.add_argument('--prompt-generation');p.add_argument('--fingerprint');p.add_argument('--cached',action='store_true');p.add_argument('--exit-agent',action='store_true');p.add_argument('--antigravity-action');p.add_argument('--delivery-id');p.add_argument('--process');a=p.parse_args()
     try:
-        result=(exit_agent(a.terminal,a.session) if a.exit_agent else answer_question(a.terminal,a.session,a.fingerprint,a.question_answer,a.prompt_generation,a.question_text) if a.question_answer is not None else answer(a.terminal,a.fingerprint,a.answer) if a.answer is not None
-                else send(a.terminal,a.session,a.text,json.loads(a.attachments) if a.attachments else None,a.mode) if a.text is not None
+        if a.antigravity_action is not None:
+            action=json.loads(a.antigravity_action)
+            t,kind,_=terminal(a.terminal)
+            if kind!='antigravity' or a.process and a.process!=process_key(t,kind):
+                raise ValueError('Antigravity işlemi değişti.')
+            result=antigravity.request(a.terminal,t,session=a.session,**action)
+        else:
+            result=(exit_agent(a.terminal,a.session) if a.exit_agent else answer_question(a.terminal,a.session,a.fingerprint,a.question_answer,a.prompt_generation,a.question_text) if a.question_answer is not None else answer(a.terminal,a.fingerprint,a.answer) if a.answer is not None
+                else send(a.terminal,a.session,a.text,json.loads(a.attachments) if a.attachments else None,a.mode,a.delivery_id,a.process) if a.text is not None
                 else cached(a.terminal,a.limit) if a.cached else snapshot(a.terminal,a.limit))
         print(json.dumps(result,ensure_ascii=False))
     except Exception as e:
         result=dict(error=str(e))
-        if a.text is not None or a.question_answer is not None:result['delivery']='not_sent'
+        if a.text is not None or a.question_answer is not None or a.antigravity_action is not None:result['delivery']='not_sent'
         print(json.dumps(result,ensure_ascii=False));return 1
     return 0
 

@@ -57,12 +57,13 @@ def snapshot(address,limit=None):
     import bridge
     machine,local=split(address)
     t,kind,pid=bridge.terminal(address)
+    if kind=='antigravity':return bridge.antigravity_snapshot(address,t,limit)
     previous=history_cache.load(address,limit,t,kind)
     screen=bridge.b.run(['hc','read',address,'--lines','0','--json'])
     if screen.returncode:raise ValueError('Uzak terminal okunamadı; makine bağlantısını kontrol edin.')
     folder=Path(__file__).parent
     request=dict(limit=limit,known=history_cache.known(previous),cached_images=[p.name for p in (images.HOME/'data/madlen-chat/images').glob('*') if p.suffix!='.json'],address=local,terminal=t,kind=kind,screen=json.loads(screen.stdout).get('text',''),
-                 sources={name:(folder/name).read_text() for name in ('bridge.py','binding.py','images.py','clipboard.py','history_cache.py','activity.py')})
+                 sources={name:(folder/name).read_text() for name in ('bridge.py','binding.py','images.py','clipboard.py','history_cache.py','activity.py','antigravity.py','agy_session.py')})
     try:
         response=subprocess.run(['hc','exec','--on',machine,'--timeout','25','--stdin','python3','-c',WORKER],input=json.dumps(request),capture_output=True,text=True,timeout=30)
     except subprocess.TimeoutExpired:raise ValueError('Uzak makine zamanında yanıt vermedi. Yenileyerek tekrar deneyin.')
@@ -86,9 +87,13 @@ def snapshot(address,limit=None):
     return result
 
 
-def send(address,expected,text,attachments=None,mode='normal'):
+def send(address,expected,text,attachments=None,mode='normal',delivery_id=None,process=None):
     import bridge
     split(address)
+    if delivery_id:
+        terminal,kind,_=bridge.terminal(address)
+        if kind=='antigravity':
+            return bridge.send_antigravity(address,terminal,expected,text,attachments,mode,delivery_id,process)
     if attachments:raise ValueError('Uzak oturumlara görsel gönderimi henüz desteklenmiyor. Metin gönderebilir veya Terminal görünümünü kullanabilirsiniz.')
     if not text.strip():raise ValueError('Mesaj boş olamaz.')
     if len(text)>50000 or text.lstrip().startswith('/'):raise ValueError('Bu mesaj için Terminal görünümünü kullanın.')

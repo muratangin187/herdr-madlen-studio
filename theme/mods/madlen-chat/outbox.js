@@ -18,6 +18,7 @@ export function makeOutgoing(id,target,snapshot,text,attachments,shell=false) {
 function matches(item,message) {
   if(item.state==='queued')return false;
   if(message.role!=='user' || item.baseline.has(message.id))return false;
+  if(item.kind==='antigravity')return message.delivery_id===item.id;
   if(item.unbound && (!Number.isFinite(message.at)||message.at<item.createdAt-1000))return false;
   if(item.shell)return Boolean(message.shell) && normalize(message.text)===normalize(item.text);
   let text=normalize(message.text);

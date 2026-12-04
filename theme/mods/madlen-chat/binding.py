@@ -286,6 +286,9 @@ def read_history(address, home=None, message_id=None):
         raise ValueError("Seçili ajan bulunamadı.")
     terminal = json.loads(result.stdout)
     fg = terminal.get("foreground") or {}
+    if '--madlen-agy' in (fg.get('argv') or []):
+        import antigravity
+        return antigravity.history(address, terminal, message_id)
     pid = fg.get("pid")
     app = (terminal.get("status") or {}).get("app") or fg.get("name", "")
     kind = "codex" if "codex" in app else "claude" if "claude" in app else None
